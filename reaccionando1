@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Reaccionando – Stream</title>
+  <meta name="description" content="Lista minimal para reaccionar a videos en stream." />
+  <style>
+    :root{
+      --bg: transparent;            /* Transparente para OBS */
+      --panel: rgba(10,12,16,.6);   /* Oscuro con transparencia */
+      --text: #eaf1ff;
+      --muted:#9aa6bd;
+      --accent:#7c9eff;
+      --accent-2:#66e3c4;
+      --border: rgba(255,255,255,.08);
+      --radius: 18px;
+      --shadow: 0 20px 60px rgba(0,0,0,.45);
+      --size: clamp(16px, 2.6vh, 22px); /* Tamaño base grande para stream */
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0; font: var(--size)/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+      color:var(--text); background:var(--bg);
+    }
+    .wrap{max-width:1000px; margin:24px auto; padding:0 16px}
+    .panel{
+      background:var(--panel);
+      border:1px solid var(--border);
+      border-radius:var(--radius);
+      box-shadow:var(--shadow);
+      backdrop-filter: blur(10px);
+      overflow:hidden;
+    }
+
+    /* Header compacto */
+    header{display:flex; gap:12px; align-items:center; justify-content:space-between; padding:14px 16px}
+    .brand{display:flex; gap:10px; align-items:center}
+    .dot{width:10px; height:10px; border-radius:999px; background:linear-gradient(180deg,var(--accent),#547aff); box-shadow:0 0 18px rgba(124,158,255,.8)}
+    h1{margin:0; font-size:1.05em; letter-spacing:.3px; opacity:.9}
+
+    /* Input bar grande para stream */
+    .bar{display:grid; grid-template-columns: 1fr minmax(160px, 240px) 110px 110px; gap:10px; padding:14px 16px; background:rgba(255,255,255,.02); border-top:1px solid var(--border); border-bottom:1px solid var(--border)}
+    .bar input{width:100%; padding:12px 14px; border:1px solid var(--border); border-radius:12px; background:rgba(8,10,14,.7); color:var(--text); outline:none; font-size:1em}
+    .bar input::placeholder{color:#7f8aa3}
+    .btn{cursor:pointer; border:none; border-radius:12px; padding:12px 14px; font-weight:700; font-size:1em; color:#06101a; background:linear-gradient(180deg, var(--accent), #597fe8); transition:transform .05s ease, opacity .15s ease}
+    .btn:active{transform:translateY(1px)}
+    .btn-sec{background:linear-gradient(180deg, #b0ffd9, var(--accent-2)); color:#001b14}
+
+    /* Toolbar mínima */
+    .toolbar{display:flex; gap:8px; align-items:center; justify-content:space-between; padding:10px 16px}
+    .group{display:flex; gap:8px; flex-wrap:wrap}
+    .tool{cursor:pointer; border:1px solid var(--border); background:rgba(10,12,16,.5); color:var(--text); border-radius:10px; padding:8px 12px; font-weight:600}
+    .count{color:var(--muted); font-size:.95em}
+
+    /* Lista */
+    ul{list-style:none; margin:0; padding:0}
+    .item{display:grid; grid-template-columns: 28px 1fr auto; gap:12px; align-items:center; padding:12px 16px; border-top:1px solid var(--border)}
+    .item:first-child{border-top:none}
+    .drag{cursor:grab; user-select:none; opacity:.9}
+    .title{min-width:0}
+    .a{color:var(--text); text-decoration:none; font-weight:800; display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+    .url{display:block; color:var(--muted); font-size:.9em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px}
+    .actions{display:flex; gap:8px; align-items:center}
+    .chip{font-size:.85em; padding:2px 10px; border-radius:999px; border:1px solid var(--border); color:#b8c3d9; background:rgba(255,255,255,.03)}
+    .icon{cursor:pointer; border:1px solid var(--border); background:rgba(10,12,16,.4); color:var(--text); border-radius:10px; padding:6px 10px; font-size:1em}
+    .done .a{opacity:.55; text-decoration:line-through}
+    .selected{outline:1px solid #2e4177; background:linear-gradient(180deg, rgba(124,158,255,.12), rgba(124,158,255,.06))}
+
+    /* Vacío */
+    .empty{padding:22px; text-align:center; color:var(--muted)}
+
+    @media (max-width:700px){
+      .bar{grid-template-columns: 1fr 1fr 110px 110px}
+      .url{display:none}
+    }
+    @media (max-width:520px){
+      .bar{grid-template-columns: 1fr 110px 110px; }
+      #label{display:none}
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="panel">
+      <header>
+        <div class="brand">
+          <span class="dot"></span>
+          <h1>Reaccionando – Lista</h1>
+        </div>
+        <div class="count"><span id="count">0</span> en cola</div>
+      </header>
+
+      <!-- Barra de entrada (solo lo básico) -->
+      <div class="bar">
+        <input id="url" type="url" placeholder="Pega link del video (YouTube, Twitch, X…)" autocomplete="off" />
+        <input id="label" type="text" placeholder="Título opcional (ej. 'Clip')" autocomplete="off" />
+        <button id="add" class="btn">Agregar</button>
+        <button id="open-selected" class="btn btn-sec">Abrir ▶</button>
+      </div>
+
+      <!-- Controles mínimos -->
+      <div class="toolbar">
+        <div class="group">
+          <button id="shuffle" class="tool" title="Barajar">🔀 Barajar</button>
+          <button id="toggle-played" class="tool" title="Mostrar/Ocultar vistos">👁️ Ocultar vistos</button>
+        </div>
+        <div class="group">
+          <!-- Nada de importar/exportar ni opciones avanzadas -->
+        </div>
+      </div>
+
+      <ul id="list" aria-live="polite"></ul>
+      <div id="empty" class="empty">Agrega tu primer link arriba ☝️</div>
+    </div>
+  </div>
+
+  <script>
+    // Helpers
+    const $ = (s,el=document)=>el.querySelector(s);
+    const $$ = (s,el=document)=>[...el.querySelectorAll(s)];
+
+    const store = {
+      key: 'react-video-stream-v1',
+      save(list){ localStorage.setItem(this.key, JSON.stringify(list)); },
+      load(){ try { return JSON.parse(localStorage.getItem(this.key)||'[]'); } catch { return []; } }
+    };
+
+    const state = {
+      list: store.load(),
+      selectedIndex: 0,
+      showPlayed: true
+    };
+
+    const urlInput = $('#url');
+    const labelInput = $('#label');
+    const addBtn = $('#add');
+    const openBtn = $('#open-selected');
+    const shuffleBtn = $('#shuffle');
+    const togglePlayedBtn = $('#toggle-played');
+    const listEl = $('#list');
+    const emptyEl = $('#empty');
+    const countEl = $('#count');
+
+    function normalize(url){
+      if(!/^https?:\/\//i.test(url)) return 'https://' + url;
+      return url;
+    }
+    function host(url){ try { return new URL(url).hostname.replace('www.',''); } catch { return ''; } }
+
+    function addItem(url, label){
+      url = (url||'').trim();
+      if(!url) return;
+      url = normalize(url);
+      if(!/^https?:\/\/.+\..+/.test(url)){ alert('Link inválido. Pega una URL completa.'); return; }
+      state.list.push({ url, label: (label||'').trim() || host(url), played:false, addedAt: Date.now() });
+      persistAndRender();
+      urlInput.value=''; labelInput.value='';
+      urlInput.focus();
+    }
+
+    function removeAt(i){ state.list.splice(i,1); persistAndRender(); }
+    function markPlayed(i, v){ state.list[i].played = v; persistAndRender(false); }
+    function move(i, dir){
+      const j = i + dir; if(j<0 || j>=state.list.length) return;
+      const [x] = state.list.splice(i,1); state.list.splice(j,0,x);
+      state.selectedIndex = j; persistAndRender(false); scrollIntoView(j);
+    }
+    function openAt(i){
+      const it = state.list[i]; if(!it) return;
+      window.open(it.url,'_blank','noopener');
+      markPlayed(i, true);
+      state.selectedIndex = Math.min(i+1, state.list.length-1);
+    }
+
+    function persistAndRender(save=true){ if(save) store.save(state.list); render(); }
+
+    function render(){
+      const visible = state.list.filter(x=> state.showPlayed || !x.played);
+      countEl.textContent = visible.length;
+      emptyEl.style.display = state.list.length ? 'none' : 'block';
+      listEl.innerHTML = '';
+
+      state.list.forEach((item, i)=>{
+        if(!state.showPlayed && item.played) return;
+
+        const li = document.createElement('li');
+        li.className = 'item' + (item.played?' done':'') + (i===state.selectedIndex?' selected':'');
+        li.draggable = true; li.dataset.index = i;
+
+        const drag = document.createElement('div'); drag.className='drag'; drag.textContent='⋮⋮'; drag.title='Arrastra para reordenar';
+
+        const title = document.createElement('div'); title.className='title';
+        const a = document.createElement('a'); a.className='a'; a.href=item.url; a.target='_blank'; a.rel='noopener'; a.textContent=item.label || item.url; a.title=item.url;
+        const small = document.createElement('small'); small.className='url'; small.textContent=item.url;
+        title.appendChild(a); title.appendChild(small);
+
+        const actions = document.createElement('div'); actions.className='actions';
+        const chip = document.createElement('span'); chip.className='chip'; chip.textContent=host(item.url);
+        const btnUp = btn('⬆️','Subir',()=>move(i,-1));
+        const btnDown = btn('⬇️','Bajar',()=>move(i,1));
+        const btnPlay = btn('▶','Abrir',()=>openAt(i));
+        const btnSeen = btn(item.played?'✅':'⭕️','Visto',()=>markPlayed(i, !item.played));
+        const btnDel = btn('🗑️','Eliminar',()=>removeAt(i));
+        actions.append(chip, btnUp, btnDown, btnPlay, btnSeen, btnDel);
+
+        li.append(drag, title, actions);
+        listEl.appendChild(li);
+      });
+
+      highlightSelected();
+      initDnD();
+    }
+
+    function btn(text, title, fn){
+      const b = document.createElement('button');
+      b.className='icon'; b.title=title; b.textContent=text; b.onclick=fn; return b;
+    }
+
+    function highlightSelected(){
+      $$('.item').forEach((el, idx)=>{
+        el.classList.toggle('selected', idx===state.selectedIndex);
+      });
+    }
+
+    function scrollIntoView(i){
+      const el = $$('.item')[i];
+      if(el) el.scrollIntoView({block:'center', behavior:'smooth'});
+    }
+
+    // Drag & Drop
+    function initDnD(){
+      $$('.item').forEach(el=>{
+        el.addEventListener('dragstart', (e)=>{ e.dataTransfer.setData('text/plain', el.dataset.index); });
+        el.addEventListener('dragover', (e)=>{ e.preventDefault(); el.classList.add('selected'); });
+        el.addEventListener('dragleave', ()=>{ el.classList.remove('selected'); });
+        el.addEventListener('drop', (e)=>{
+          e.preventDefault();
+          const from = +e.dataTransfer.getData('text/plain');
+          const to = +el.dataset.index;
+          if(from===to) return;
+          const [x]=state.list.splice(from,1); state.list.splice(to,0,x);
+          state.selectedIndex = to; persistAndRender();
+        });
+      });
+    }
+
+    // Controles
+    addBtn.addEventListener('click', ()=> addItem(urlInput.value, labelInput.value));
+    urlInput.addEventListener('keydown', e=>{ if(e.key==='Enter') addItem(urlInput.value, labelInput.value); });
+    labelInput.addEventListener('keydown', e=>{ if(e.key==='Enter') addItem(urlInput.value, labelInput.value); });
+
+    openBtn.addEventListener('click', ()=>{
+      if(state.list.length===0) return;
+      const i = Math.min(state.selectedIndex, state.list.length-1);
+      openAt(i);
+    });
+
+    shuffleBtn.addEventListener('click', ()=>{
+      for(let i=state.list.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [state.list[i], state.list[j]]=[state.list[j], state.list[i]]; }
+      state.selectedIndex = 0; persistAndRender();
+    });
+
+    togglePlayedBtn.addEventListener('click', ()=>{
+      state.showPlayed = !state.showPlayed;
+      togglePlayedBtn.textContent = state.showPlayed ? '👁️ Ocultar vistos' : '👁️ Mostrar vistos';
+      render();
+    });
+
+    // Navegación por teclado para streamers
+    window.addEventListener('keydown', (e)=>{
+      if(['INPUT','TEXTAREA'].includes(document.activeElement.tagName)) return;
+      if(e.key==='ArrowDown'){ state.selectedIndex = Math.min(state.selectedIndex+1, state.list.length-1); highlightSelected(); scrollIntoView(state.selectedIndex); }
+      if(e.key==='ArrowUp'){ state.selectedIndex = Math.max(state.selectedIndex-1, 0); highlightSelected(); scrollIntoView(state.selectedIndex); }
+      if(e.key==='Enter'){ openBtn.click(); }
+      if(e.key===' '){ e.preventDefault(); const i=state.selectedIndex; if(state.list[i]) markPlayed(i, !state.list[i].played); }
+      if(e.key==='Delete'){ const i=state.selectedIndex; if(state.list[i]) removeAt(i); }
+    });
+
+    // Init
+    render();
+    urlInput.focus();
+  </script>
+
+  <!--
+    Notas para OBS:
+    - Usa "Browser Source" y pega la ruta/URL de este archivo. La página ya es transparente.
+    - Controla con el teclado: ↑/↓ navega, Enter abre, Espacio marca visto, Supr elimina.
+    - La mayoría de sitios abren en pestaña nueva; no se embeeben para evitar bloqueos de iframes.
+  -->
+</body>
+</html>
